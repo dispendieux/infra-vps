@@ -4,8 +4,9 @@ admin_ssh_pubkey_file: ~/.ssh/yusei-web.pub   # clé PUBLIQUE uniquement
 ssh_port: 22
 
 # --- Site ---
-# Vide tant qu'il n'y a pas de nom de domaine : Caddy sert alors le site en HTTP sur l'IP.
-site_domain: ""
+# Nom de domaine : Caddy obtient et renouvelle seul le certificat HTTPS (Let's Encrypt).
+# « pf2xgzlj » = « yusei » encodé en Base32 :  echo PF2XGZLJ | base32 -d
+site_domain: "pf2xgzlj.com"
 
 # Clé PUBLIQUE de déploiement de la CI de portfolio-site (vide = pas de déploiement automatique).
 deploy_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHXWkeYgQnpgukJqT0vjmHtXIJ3mnNQTtQ8qK9fKwV1n ci-deploy"

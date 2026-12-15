@@ -6,6 +6,13 @@
 	}
 }
 
+{% if site_domain %}
+www.{{ site_domain }} {
+	header -Server
+	redir https://{{ site_domain }}{uri} permanent
+}
+
+{% endif %}
 {{ site_domain if site_domain else ':80' }} {
 	encode zstd gzip
 	header -Server

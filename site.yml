@@ -33,7 +33,8 @@
     - { role: firewall, tags: [firewall] }
     - { role: fail2ban, tags: [fail2ban] }
     - { role: docker, tags: [docker] }
-    - { role: site, tags: [site], when: site_image | length > 0 }
+    - { role: site, tags: [site] }
+    - { role: deploy, tags: [deploy], when: deploy_ssh_pubkey | length > 0 }
 
   post_tasks:
     - name: Appliquer tout de suite la nouvelle config SSH

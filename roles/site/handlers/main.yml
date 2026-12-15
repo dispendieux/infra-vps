@@ -3,3 +3,4 @@
   args:
     chdir: "{{ site_dir }}"
   changed_when: true
+  when: site_env.stat.exists | default(false)

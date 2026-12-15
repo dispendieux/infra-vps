@@ -8,6 +8,8 @@
 
 {{ site_domain if site_domain else ':80' }} {
 	encode zstd gzip
+	header -Server
+	header -Via
 	reverse_proxy 127.0.0.1:8080
 	log {
 		output stdout

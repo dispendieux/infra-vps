@@ -6,5 +6,6 @@ ssh_port: 22
 # --- Site ---
 # Vide tant qu'il n'y a pas de nom de domaine : Caddy sert alors le site en HTTP sur l'IP.
 site_domain: ""
-# Image publiée par le dépôt portfolio-site, épinglée par digest. Vide = rôle site ignoré.
-site_image: ""
+
+# Clé PUBLIQUE de déploiement de la CI de portfolio-site (vide = pas de déploiement automatique).
+deploy_ssh_pubkey: ""

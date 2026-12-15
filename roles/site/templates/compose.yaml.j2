@@ -1,4 +1,4 @@
-# Géré par Ansible (infra-vps)
+# Géré par Ansible (infra-vps). L'image du site est choisie par deploy-site (fichier .env).
 name: site
 
 x-hardening: &hardening
@@ -10,7 +10,7 @@ x-hardening: &hardening
 services:
   site:
     <<: *hardening
-    image: {{ site_image }}
+    image: ${SITE_IMAGE:?le premier déploiement crée .env}
     ports: ["127.0.0.1:8080:8080"]
     tmpfs: ["/tmp:size=16m"]
     mem_limit: 128m

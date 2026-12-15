@@ -2,7 +2,7 @@
 # donc ces règles passent avant celles des fichiers de l'hébergeur (50-cloud-init.conf…).
 Port {{ ssh_port }}
 PermitRootLogin no
-AllowUsers {{ admin_user }}
+AllowUsers {{ admin_user }}{{ ' deploy' if deploy_ssh_pubkey | default('') | length > 0 else '' }}
 AuthenticationMethods publickey
 PubkeyAuthentication yes
 PasswordAuthentication no

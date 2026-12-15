@@ -18,6 +18,7 @@ Si le VPS disparaît demain, une commande le reconstruit à l'identique, déjà 
 | `firewall` | nftables : **tout est refusé** sauf 22, 80, 443 ; SSH limité à 10 connexions/min par IP ; table dédiée qui ne casse pas celles de Docker | Moins de portes ouvertes = moins de surface d'attaque |
 | `fail2ban` | Bannissement après 3 échecs, durée qui double à chaque récidive (jusqu'à 1 semaine) | Décourager le bruteforce même avec un mot de passe inexistant |
 | `docker` | Clé APT **vérifiée par empreinte** avant installation, `no-new-privileges`, `icc: false`, `live-restore`, journaux limités | Ne pas faire confiance aveuglément à un téléchargement |
+| `deploy` | Utilisateur `deploy` dont la clé ne peut lancer **qu'une seule commande** (`deploy-site`) : pas de shell, pas de tunnel. Le script vérifie la **signature cosign** et le **SBOM signé** de l'image avant de la lancer, puis revient à la version précédente si le site ne répond pas | Si la clé de la CI fuit, l'attaquant ne peut que redéployer une image que j'ai moi-même signée |
 | `site` | Caddy en frontal (HTTPS automatique, HTTP/3) + conteneur du site en lecture seule, sans capacités, limité en RAM/CPU/PIDs, image **épinglée par digest** | Même compromis, le conteneur ne peut presque rien faire |
 
 ### Choix assumés
@@ -35,7 +36,7 @@ Si le VPS disparaît demain, une commande le reconstruit à l'identique, déjà 
 1. passe le dépôt dans [secure-pipeline](https://github.com/dispendieux/secure-pipeline) (secrets, SAST, IaC, politiques) ;
 2. vérifie la syntaxe et lance `ansible-lint` avec le profil le plus strict (`production`) ;
 3. démarre un **faux VPS Debian 13** jetable (systemd + SSH), y applique le playbook en root comme sur un serveur neuf, puis une **deuxième fois** pour prouver qu'il ne change plus rien (idempotence) ;
-4. attaque le résultat de l'extérieur avec [`tests/verify.sh`](tests/verify.sh) : root refusé, mots de passe refusés, `sshd -T` conforme, pare-feu en `drop`, fail2ban actif.
+4. attaque le résultat de l'extérieur avec [`tests/verify.sh`](tests/verify.sh) : root refusé, mots de passe refusés, `sshd -T` conforme, pare-feu en `drop`, fail2ban qui bannit l'attaquant, clé de déploiement incapable d'exécuter autre chose que `deploy-site` (même par injection).
 
 Les rôles `docker`, `sysctl` et `auditd` touchent au noyau partagé du runner : ils sont validés sur le vrai VPS.
 
@@ -54,8 +55,20 @@ eval "$(ssh-agent -s)" && ssh-add ~/.ssh/yusei-web    # la passphrase n'est dema
 
 `inventory/hosts.yml` est ignoré par git : l'adresse du serveur ne vit pas dans le dépôt.
 
+## Chaîne de livraison du site
+
+```
+push sur portfolio-site
+  → secure-pipeline (secrets, SAST, dépendances, politiques)
+  → build + tests de sécurité du conteneur
+  → publication sur ghcr.io, signature cosign sans clé + SBOM CycloneDX signé
+  → ssh deploy@vps <digest>   (jeton GitHub éphémère passé sur l'entrée standard)
+       → deploy-site : signature OK ? SBOM OK ? → lancement → contrôle de santé → sinon retour arrière
+  → OWASP ZAP attaque le site en ligne
+```
+
+Le serveur ne garde **aucun identifiant** du registre : le jeton utilisé pour tirer l'image expire à la fin du job GitHub.
+
 ## Prochaines étapes
 
-- Déploiement automatique du site **uniquement si le pipeline est vert**, image signée avec cosign et vérifiée avant lancement
-- Scan DAST OWASP ZAP sur le site en ligne après chaque déploiement
 - Agent Wazuh relié au SOC de mon homelab via mon VPN

@@ -1,0 +1,52 @@
+- name: Installer cosign (empreinte vérifiée)
+  ansible.builtin.get_url:
+    url: "https://github.com/sigstore/cosign/releases/download/{{ deploy_cosign_version }}/cosign-linux-amd64"
+    dest: /usr/local/bin/cosign
+    checksum: "sha256:{{ deploy_cosign_sha256 }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Installer le script de déploiement (la SEULE action permise à la CI)
+  ansible.builtin.template:
+    src: deploy-site.sh.j2
+    dest: /usr/local/bin/deploy-site
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Créer l'utilisateur de déploiement (sans mot de passe, sans sudo général)
+  ansible.builtin.user:
+    name: deploy
+    shell: /bin/sh
+    password: "!"
+    update_password: on_create
+
+- name: Créer ~/.ssh de deploy
+  ansible.builtin.file:
+    path: /home/deploy/.ssh
+    state: directory
+    owner: deploy
+    group: deploy
+    mode: "0700"
+
+# restrict = pas de shell interactif, pas de tunnel, pas de redirection.
+# command=  = quoi que la CI envoie, seul deploy-site s'exécute, avec l'entrée en simple argument.
+- name: Autoriser la clé de la CI, limitée à une seule commande
+  ansible.builtin.copy:
+    dest: /home/deploy/.ssh/authorized_keys
+    content: >
+      restrict,command="sudo -n /usr/local/bin/deploy-site \"$SSH_ORIGINAL_COMMAND\""
+      {{ deploy_ssh_pubkey }}
+    owner: deploy
+    group: deploy
+    mode: "0600"
+
+- name: Autoriser deploy à lancer uniquement deploy-site en root
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/91-deploy
+    content: "deploy ALL=(root) NOPASSWD: /usr/local/bin/deploy-site\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s

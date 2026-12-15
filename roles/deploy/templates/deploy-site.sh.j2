@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Géré par Ansible (infra-vps).
+# Seule commande que la clé de la CI peut lancer. Entrée : un digest d'image (argument) et un
+# jeton GitHub éphémère (entrée standard, jamais écrit ailleurs que dans un dossier temporaire).
+set -euo pipefail
+umask 077
+export PATH=/usr/local/bin:/usr/bin:/bin
+
+readonly REPO="{{ deploy_image_repo }}"
+readonly IDENTITY="{{ deploy_signer_identity }}"
+readonly ISSUER="{{ deploy_signer_issuer }}"
+readonly SITE_DIR="{{ site_dir | default('/opt/site') }}"
+
+log() { logger -t deploy-site -- "$*"; echo "deploy-site: $*"; }
+
+digest="${1:-}"
+if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+  log "refusé : entrée invalide (un digest sha256 est attendu)"
+  exit 2
+fi
+image="$REPO@$digest"
+
+token="$(head -c 4096)"
+[ -n "$token" ] || { log "refusé : jeton absent"; exit 2; }
+
+DOCKER_CONFIG="$(mktemp -d)"
+export DOCKER_CONFIG
+trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+printf '%s' "$token" | docker login ghcr.io -u deploy --password-stdin >/dev/null 2>&1 \
+  || { log "refusé : connexion au registre impossible"; exit 3; }
+unset token
+
+log "vérification de la signature de $image"
+cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$image" >/dev/null \
+  || { log "REFUSÉ : signature absente ou signataire inattendu"; exit 4; }
+cosign verify-attestation --type cyclonedx \
+  --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$image" >/dev/null \
+  || { log "REFUSÉ : SBOM signé absent"; exit 4; }
+
+docker pull -q "$image" >/dev/null
+
+previous=""
+[ -f "$SITE_DIR/.env" ] && previous="$(cat "$SITE_DIR/.env")"
+printf 'SITE_IMAGE=%s\n' "$image" > "$SITE_DIR/.env.new"
+mv "$SITE_DIR/.env.new" "$SITE_DIR/.env"
+
+cd "$SITE_DIR"
+docker compose up -d --remove-orphans >/dev/null 2>&1
+
+for _ in $(seq 1 20); do
+  if curl -fsS -o /dev/null http://127.0.0.1:8080/; then
+    log "déployé : $image"
+    docker image prune -af --filter "until=168h" >/dev/null 2>&1 || true
+    exit 0
+  fi
+  sleep 1
+done
+
+log "ÉCHEC du contrôle de santé, retour à la version précédente"
+if [ -n "$previous" ]; then
+  printf '%s\n' "$previous" > "$SITE_DIR/.env"
+  docker compose up -d --remove-orphans >/dev/null 2>&1 || true
+fi
+exit 5

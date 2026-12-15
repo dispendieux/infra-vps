@@ -1,0 +1,8 @@
+# Clé PUBLIQUE de la CI de portfolio-site (la clé privée vit uniquement dans les secrets GitHub).
+deploy_ssh_pubkey: ""
+deploy_cosign_version: "v3.1.6"
+deploy_cosign_sha256: "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+deploy_image_repo: "ghcr.io/dispendieux/portfolio-site"
+# Seule identité autorisée à signer une image déployable : le workflow CI de portfolio-site, sur main.
+deploy_signer_identity: "https://github.com/dispendieux/portfolio-site/.github/workflows/ci.yml@refs/heads/main"
+deploy_signer_issuer: "https://token.actions.githubusercontent.com"

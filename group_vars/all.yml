@@ -8,4 +8,4 @@ ssh_port: 22
 site_domain: ""
 
 # Clé PUBLIQUE de déploiement de la CI de portfolio-site (vide = pas de déploiement automatique).
-deploy_ssh_pubkey: ""
+deploy_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHXWkeYgQnpgukJqT0vjmHtXIJ3mnNQTtQ8qK9fKwV1n ci-deploy"

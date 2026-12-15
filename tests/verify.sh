@@ -47,7 +47,9 @@ out=$(ssh "${dopts[@]}" deploy@"$host" 'sha256:000000000000000000000000000000000
 grep -q "entrée invalide" <<<"$out" || fail "deploy : tentative d'injection non interceptée ($out)"
 echo "✔ clé de déploiement : injection après le digest refusée"
 
-if ssh "${dopts[@]}" -o ExitOnForwardFailure=yes -f -N -L 9999:127.0.0.1:22 deploy@"$host" 2>/dev/null; then fail "deploy : tunnel SSH autorisé"; fi
+# -W demande au serveur d'ouvrir un tunnel tout de suite : s'il accepte, on lit la bannière SSH à travers.
+out=$(timeout 15 ssh "${dopts[@]}" -W 127.0.0.1:22 deploy@"$host" </dev/null 2>&1 || true)
+if grep -q '^SSH-' <<<"$out"; then fail "deploy : tunnel SSH autorisé"; fi
 echo "✔ clé de déploiement : tunnels interdits"
 
 # --- Attaques ---

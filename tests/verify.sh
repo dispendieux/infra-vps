@@ -1,34 +1,56 @@
 #!/usr/bin/env bash
 # Vérifie de l'extérieur que le serveur est bien durci, comme le ferait un attaquant.
+# Ordre important : contrôles « admin » d'abord, attaques ensuite (fail2ban bannit l'attaquant).
 set -euo pipefail
 host=127.0.0.1 port=2222 key=tests/ci_key
-opts=(-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 -p "$port")
+opts=(-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p "$port")
 fail() { echo "::error::$1"; exit 1; }
 
-ssh "${opts[@]}" -i "$key" yusei@"$host" sudo -n true || fail "l'admin ne peut pas se connecter ou utiliser sudo"
+# Une seule connexion admin pour tous les contrôles internes.
+report=$(ssh "${opts[@]}" -i "$key" yusei@"$host" 'sudo -n sh -s' <<'REMOTE'
+set -e
+echo "== sudo"; id -u
+echo "== sshd"; sshd -T
+echo "== nft"; nft list table inet host
+echo "== f2b"; fail2ban-client status sshd
+echo "== rootkeys"; test -e /root/.ssh/authorized_keys && echo present || echo absent
+echo "== linuxuser"; id linuxuser >/dev/null 2>&1 && echo present || echo absent
+REMOTE
+) || fail "l'admin ne peut pas se connecter ou utiliser sudo"
+section() { awk -v s="== $1" '$0==s{f=1;next} /^== /{f=0} f' <<<"$report"; }
+
+[ "$(section sudo)" = 0 ] || fail "sudo ne donne pas root"
 echo "✔ admin : connexion par clé + sudo"
 
-if ssh "${opts[@]}" -i "$key" root@"$host" true 2>/dev/null; then fail "root peut encore se connecter"; fi
-echo "✔ root : connexion refusée"
-
-if ssh "${opts[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive yusei@"$host" true 2>/dev/null; then
-  fail "l'authentification par mot de passe est acceptée"
-fi
-echo "✔ mots de passe : refusés"
-
-run() { ssh "${opts[@]}" -i "$key" yusei@"$host" sudo -n "$@"; }
-eff=$(run sshd -T)
 for kv in "permitrootlogin no" "passwordauthentication no" "kbdinteractiveauthentication no" "x11forwarding no" "allowtcpforwarding no" "maxauthtries 3"; do
-  grep -qx "$kv" <<<"$eff" || fail "sshd : '$kv' attendu"
+  section sshd | grep -qx "$kv" || fail "sshd : '$kv' attendu"
 done
 echo "✔ sshd : configuration effective conforme"
 
-run nft list table inet host | grep -q 'policy drop' || fail "pare-feu : politique par défaut différente de drop"
+section nft | grep -q 'policy drop' || fail "pare-feu : politique par défaut différente de drop"
 echo "✔ pare-feu : tout est refusé sauf 22, 80, 443"
 
-run fail2ban-client status sshd >/dev/null || fail "fail2ban : prison sshd inactive"
+section f2b | grep -q 'Status for the jail: sshd' || fail "fail2ban : prison sshd inactive"
 echo "✔ fail2ban : prison sshd active"
 
-run test ! -e /root/.ssh/authorized_keys || fail "root a encore des clés autorisées"
-run sh -c 'id linuxuser' 2>/dev/null && fail "le compte de l'hébergeur existe encore"
+[ "$(section rootkeys)" = absent ] || fail "root a encore des clés autorisées"
+[ "$(section linuxuser)" = absent ] || fail "le compte de l'hébergeur existe encore"
 echo "✔ comptes : seul l'admin a un accès"
+
+# --- Attaques ---
+if ssh "${opts[@]}" -i "$key" root@"$host" true 2>/dev/null; then fail "root peut encore se connecter"; fi
+echo "✔ attaque 1 : connexion root refusée"
+
+for _ in 1 2 3; do
+  if ssh "${opts[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password,keyboard-interactive yusei@"$host" true 2>/dev/null; then
+    fail "l'authentification par mot de passe est acceptée"
+  fi
+done
+echo "✔ attaque 2 : mots de passe refusés"
+
+if command -v docker >/dev/null && docker inspect vps >/dev/null 2>&1; then
+  sleep 3
+  banned=$(docker exec vps fail2ban-client get sshd banned)
+  [ "$banned" != "[]" ] || fail "fail2ban n'a pas banni l'attaquant"
+  echo "✔ riposte : fail2ban a banni l'attaquant $banned"
+fi

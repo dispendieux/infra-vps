@@ -26,6 +26,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+      - /var/log/caddy:/var/log/caddy   # journaux d'accès, lus par l'agent Wazuh
     mem_limit: 128m
     pids_limit: 64
 

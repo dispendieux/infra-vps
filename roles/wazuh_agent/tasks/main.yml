@@ -1,0 +1,88 @@
+- name: Télécharger la clé de signature Wazuh
+  ansible.builtin.get_url:
+    url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+    dest: /etc/apt/keyrings/wazuh.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Lire l'empreinte de la clé téléchargée
+  ansible.builtin.command: gpg --batch --with-colons --show-keys /etc/apt/keyrings/wazuh.asc
+  register: wazuh_agent_key
+  changed_when: false
+
+- name: Refuser une clé dont l'empreinte ne correspond pas
+  ansible.builtin.assert:
+    that:
+      - ("fpr:::::::::" ~ wazuh_agent_gpg_fingerprint ~ ":") in wazuh_agent_key.stdout
+    fail_msg: "Empreinte de la clé Wazuh inattendue : installation stoppée."
+    quiet: true
+
+- name: Ajouter le dépôt Wazuh (signé par cette clé uniquement)
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/wazuh.sources
+    content: |
+      Types: deb
+      URIs: https://packages.wazuh.com/4.x/apt/
+      Suites: stable
+      Components: main
+      Signed-By: /etc/apt/keyrings/wazuh.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Lire la version installée
+  ansible.builtin.command: dpkg-query -W -f=${Version} wazuh-agent
+  register: wazuh_agent_installed
+  changed_when: false
+  failed_when: false
+
+- name: Installer l'agent Wazuh (version identique ou inférieure au SIEM)
+  ansible.builtin.apt:
+    name: "wazuh-agent={{ wazuh_agent_version }}"
+    state: present
+    update_cache: true
+  when: wazuh_agent_installed.rc != 0
+
+- name: Geler la version (l'agent ne doit jamais dépasser le SIEM)
+  ansible.builtin.dpkg_selections:
+    name: wazuh-agent
+    selection: hold
+
+- name: Indiquer l'adresse du SIEM (joignable uniquement par le tunnel)
+  ansible.builtin.replace:
+    path: /var/ossec/etc/ossec.conf
+    regexp: "<address>[^<]*</address>"
+    replace: "<address>{{ wazuh_manager }}</address>"
+  notify: Redémarrer l'agent Wazuh
+
+- name: Collecter les journaux qui comptent sur ce serveur
+  ansible.builtin.blockinfile:
+    path: /var/ossec/etc/ossec.conf
+    marker: "<!-- {mark} infra-vps -->"
+    insertafter: EOF
+    block: |
+      <ossec_config>
+        <!-- SSH, sudo, pare-feu (paquets refusés) : tout passe par journald sur Debian 13 -->
+        <localfile>
+          <location>journald</location>
+          <log_format>journald</log_format>
+        </localfile>
+        <!-- Bannissements fail2ban -->
+        <localfile>
+          <location>/var/log/fail2ban.log</location>
+          <log_format>syslog</log_format>
+        </localfile>
+        <!-- Accès au site (Caddy, une ligne JSON par requête) -->
+        <localfile>
+          <location>/var/log/caddy/access.log</location>
+          <log_format>json</log_format>
+        </localfile>
+      </ossec_config>
+  notify: Redémarrer l'agent Wazuh
+
+- name: Activer l'agent Wazuh
+  ansible.builtin.systemd_service:
+    name: wazuh-agent
+    enabled: true
+    state: started

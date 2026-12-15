@@ -35,6 +35,8 @@
     - { role: docker, tags: [docker] }
     - { role: site, tags: [site] }
     - { role: deploy, tags: [deploy], when: deploy_ssh_pubkey | length > 0 }
+    - { role: soc_tunnel, tags: [soc], when: soc_peer_pubkey | length > 0 }
+    - { role: wazuh_agent, tags: [soc], when: soc_peer_pubkey | length > 0 and wazuh_agent_version | length > 0 }
 
   post_tasks:
     - name: Appliquer tout de suite la nouvelle config SSH

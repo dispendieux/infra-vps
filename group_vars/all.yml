@@ -10,3 +10,13 @@ site_domain: "pf2xgzlj.com"
 
 # Clé PUBLIQUE de déploiement de la CI de portfolio-site (vide = pas de déploiement automatique).
 deploy_ssh_pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHXWkeYgQnpgukJqT0vjmHtXIJ3mnNQTtQ8qK9fKwV1n ci-deploy"
+
+# --- Lab SOC (Wazuh) ---
+# Tunnel WireGuard dédié vers le ThinkPad Proxmox. Vide = ni tunnel, ni agent.
+soc_peer_pubkey: ""             # clé PUBLIQUE WireGuard du ThinkPad
+soc_tunnel_iface: wg-soc
+soc_tunnel_port: 51820
+soc_tunnel_local: 10.99.0.1     # ce serveur, dans le tunnel
+soc_tunnel_peer: 10.99.0.2      # le ThinkPad, dans le tunnel
+wazuh_manager: 10.10.0.10       # le SIEM, derrière le ThinkPad
+wazuh_agent_version: ""         # même version que le SIEM, ex. 4.14.1-1

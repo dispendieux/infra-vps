@@ -66,9 +66,13 @@ jobs:
         run: |
           ssh-keygen -q -t ed25519 -N "" -f tests/ci_key -C ci
           ssh-keygen -q -t ed25519 -N "" -f tests/ci_deploy_key -C ci-deploy
+          # Le runner joue le rôle du ThinkPad : il lui faut WireGuard (module du noyau partagé + outils)
+          sudo modprobe wireguard
+          sudo apt-get install -y -qq wireguard-tools >/dev/null
+          (umask 077; wg genkey > tests/lab.key); wg pubkey < tests/lab.key > tests/lab.pub
           docker build -q -t vps-test -f tests/fixtures/Dockerfile.debian13 tests/fixtures
           docker run -d --name vps --privileged --cgroupns=host \
-            -v /sys/fs/cgroup:/sys/fs/cgroup:rw -p 127.0.0.1:2222:22 vps-test
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw -p 127.0.0.1:2222:22 -p 127.0.0.1:51820:51820/udp vps-test
           docker cp tests/ci_key.pub vps:/root/.ssh/authorized_keys
           docker exec vps chown root:root /root/.ssh/authorized_keys
           for _ in $(seq 1 30); do nc -z 127.0.0.1 2222 && break; sleep 1; done
@@ -87,6 +91,7 @@ jobs:
         run: >-
           .venv/bin/ansible-playbook site.yml -e ansible_user=root
           -e admin_ssh_pubkey_file=tests/ci_key.pub -e "deploy_ssh_pubkey='$(cat tests/ci_deploy_key.pub)'"
+          -e "soc_peer_pubkey=$(cat tests/lab.pub)" -e "wazuh_agent_version=4.14.*"
           --skip-tags docker,sysctl,auditd,site
       - name: Deuxième passage (en admin) - doit ne rien changer
         env:
@@ -94,7 +99,10 @@ jobs:
         run: |
           .venv/bin/ansible-playbook site.yml -e ansible_user=yusei \
             -e admin_ssh_pubkey_file=tests/ci_key.pub -e "deploy_ssh_pubkey='$(cat tests/ci_deploy_key.pub)'" \
+            -e "soc_peer_pubkey=$(cat tests/lab.pub)" -e "wazuh_agent_version=4.14.*" \
             --skip-tags docker,sysctl,auditd,site | tee run2.log
           grep -Eq 'changed=0 .*failed=0' run2.log || { echo "::error::le playbook n'est pas idempotent"; exit 1; }
       - name: Vérifier le durcissement de l'extérieur
         run: tests/verify.sh
+      - name: Tester le tunnel SOC et l'agent Wazuh (le runner joue le ThinkPad)
+        run: tests/verify-soc.sh

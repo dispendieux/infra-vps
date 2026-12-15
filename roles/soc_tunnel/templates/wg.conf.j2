@@ -1,0 +1,12 @@
+# Géré par Ansible (infra-vps). Tunnel dédié vers le lab SOC, séparé de tout autre VPN.
+[Interface]
+Address = {{ soc_tunnel_local }}/30
+ListenPort = {{ soc_tunnel_port }}
+# La clé privée reste dans son propre fichier, jamais dans la config.
+PostUp = wg set %i private-key {{ soc_tunnel_key }}
+
+[Peer]
+# ThinkPad Proxmox (lab SOC). Il initie la connexion ; on n'accepte de lui
+# que son adresse de tunnel et, derrière lui, le seul SIEM Wazuh.
+PublicKey = {{ soc_peer_pubkey }}
+AllowedIPs = {{ soc_tunnel_peer }}/32, {{ wazuh_manager }}/32

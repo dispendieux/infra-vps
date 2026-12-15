@@ -6,6 +6,14 @@
     group: root
     mode: "0750"
 
+- name: Créer le dossier des journaux Caddy
+  ansible.builtin.file:
+    path: /var/log/caddy
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
 - name: Écrire la configuration Caddy (frontal HTTPS)
   ansible.builtin.template:
     src: Caddyfile.j2

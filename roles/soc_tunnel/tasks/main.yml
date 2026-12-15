@@ -1,0 +1,46 @@
+# Tunnel WireGuard DÉDIÉ entre ce serveur et le lab SOC (ThinkPad Proxmox).
+# Le lab est derrière une box : c'est lui qui appelle, ce serveur ne fait qu'écouter.
+# Le tunnel ne transporte qu'une chose : les journaux de l'agent Wazuh vers le SIEM.
+- name: Installer WireGuard
+  ansible.builtin.apt:
+    name: [wireguard-tools, iproute2]
+    state: present
+
+- name: Créer le dossier WireGuard (lisible par root seulement)
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Générer la clé privée du serveur (une seule fois, elle ne quitte jamais la machine)
+  ansible.builtin.shell: umask 077 && wg genkey > {{ soc_tunnel_key }}
+  args:
+    creates: "{{ soc_tunnel_key }}"
+
+- name: Calculer la clé publique du serveur
+  ansible.builtin.shell: set -o pipefail && wg pubkey < {{ soc_tunnel_key }}
+  args:
+    executable: /bin/bash
+  register: soc_tunnel_pub
+  changed_when: false
+
+- name: Écrire la configuration du tunnel
+  ansible.builtin.template:
+    src: wg.conf.j2
+    dest: /etc/wireguard/{{ soc_tunnel_iface }}.conf
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Relancer le tunnel SOC
+
+- name: Activer le tunnel au démarrage
+  ansible.builtin.systemd_service:
+    name: wg-quick@{{ soc_tunnel_iface }}
+    enabled: true
+    state: started
+
+- name: Afficher la clé PUBLIQUE du serveur (à mettre côté ThinkPad)
+  ansible.builtin.debug:
+    msg: "Clé publique du serveur pour le ThinkPad : {{ soc_tunnel_pub.stdout }}"

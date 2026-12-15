@@ -22,6 +22,12 @@ table inet host {
         iif "lo" accept
         ct state established,related accept
         ct state invalid drop
+{% if soc_peer_pubkey %}
+
+        # Lab SOC : rien ne peut ENTRER par le tunnel. Seules les réponses
+        # aux connexions ouvertes par l'agent Wazuh passent (règle established plus haut).
+        iifname "{{ soc_tunnel_iface }}" drop
+{% endif %}
 
         # ICMP utile (ping limité, découverte IPv6 indispensable)
         ip protocol icmp icmp type echo-request limit rate 5/second accept
@@ -37,6 +43,11 @@ table inet host {
         # Web
         tcp dport { 80, 443 } accept
         udp dport 443 accept   # HTTP/3
+{% if soc_peer_pubkey %}
+
+        # Tunnel WireGuard du lab SOC (indétectable sans la bonne clé : WireGuard ne répond pas aux inconnus)
+        udp dport {{ soc_tunnel_port }} accept
+{% endif %}
 
         limit rate 10/minute log prefix "[nft drop] " level info
     }

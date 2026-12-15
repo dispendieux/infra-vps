@@ -1,0 +1,1 @@
+soc_tunnel_key: /etc/wireguard/{{ soc_tunnel_iface }}.key

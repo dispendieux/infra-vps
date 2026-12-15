@@ -1,0 +1,4 @@
+- name: Relancer le tunnel SOC
+  ansible.builtin.systemd_service:
+    name: wg-quick@{{ soc_tunnel_iface }}
+    state: restarted

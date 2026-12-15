@@ -7,7 +7,7 @@
   changed_when: true
 
 - name: Remonter /dev/shm
-  ansible.builtin.command: mount -o remount /dev/shm
+  ansible.builtin.command: mount -o remount /dev/shm  # noqa: command-instead-of-module (ansible.posix exclu : modules builtin uniquement)
   changed_when: true
 
 - name: Redémarrer journald (CIS)

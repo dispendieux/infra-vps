@@ -1,0 +1,39 @@
+- name: Créer l'utilisateur admin
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    groups: [sudo]
+    append: true
+    password: "!"            # aucun mot de passe : connexion par clé uniquement
+    update_password: on_create
+
+- name: Créer ~/.ssh
+  ansible.builtin.file:
+    path: "/home/{{ admin_user }}/.ssh"
+    state: directory
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0700"
+
+- name: Installer la clé publique (et seulement elle)
+  ansible.builtin.copy:
+    dest: "/home/{{ admin_user }}/.ssh/authorized_keys"
+    content: "{{ admin_ssh_pubkey }}\n"
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0600"
+
+- name: Autoriser sudo sans mot de passe (le compte n'en a pas ; l'accès repose sur la clé + passphrase)
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/90-{{ admin_user }}"
+    content: "{{ admin_user }} ALL=(ALL) NOPASSWD: ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Supprimer l'utilisateur créé par l'hébergeur s'il existe
+  ansible.builtin.user:
+    name: linuxuser
+    state: absent
+    remove: true

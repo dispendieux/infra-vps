@@ -1,0 +1,5 @@
+inventory/hosts.yml
+.venv/
+*.retry
+*.sarif
+.bin/

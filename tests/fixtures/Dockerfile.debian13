@@ -1,0 +1,14 @@
+# Cible de test : un « faux VPS » Debian 13 avec systemd et SSH, comme chez l'hébergeur.
+# Image de TEST uniquement, jamais déployée : systemd doit tourner en root (PID 1),
+# d'où son placement dans tests/fixtures, exclu de la règle « pas de root » du pipeline.
+FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+ENV container=docker DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends systemd systemd-sysv openssh-server python3 sudo ca-certificates iproute2 \
+ && rm -rf /var/lib/apt/lists/* \
+ && install -d -m 700 /root/.ssh \
+ && systemctl enable ssh
+STOPSIGNAL SIGRTMIN+3
+# systemd doit tourner en PID 1, comme sur une vraie machine (nécessaire pour tester les services).
+USER root
+CMD ["/sbin/init"]

@@ -1,0 +1,16 @@
+# Géré par Ansible (infra-vps). Caddy obtient et renouvelle seul le certificat HTTPS.
+{
+	admin off
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{{ site_domain if site_domain else ':80' }} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+	log {
+		output stdout
+		format json
+	}
+}

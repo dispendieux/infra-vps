@@ -1,0 +1,67 @@
+- name: Mettre à jour le système
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+    cache_valid_time: 3600
+
+- name: Installer les paquets de base
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - unattended-upgrades
+      - apt-listchanges
+      - needrestart
+      - nftables
+      - fail2ban
+      - python3-systemd
+    state: present
+
+- name: Retirer les paquets inutiles ou en conflit (ufw est remplacé par nftables)
+  ansible.builtin.apt:
+    name: [ufw, telnet, rsh-client]
+    state: absent
+    purge: true
+
+- name: Activer les mises à jour de sécurité automatiques
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/apt/apt.conf.d/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [20auto-upgrades, 52unattended-upgrades-local]
+
+- name: Garder les journaux après redémarrage (utile pour l'enquête)
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/10-persistent.conf
+    content: |
+      [Journal]
+      Storage=persistent
+      SystemMaxUse=200M
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Redémarrer journald
+
+- name: Retirer le message d'accueil de l'hébergeur
+  ansible.builtin.copy:
+    dest: /etc/motd
+    content: "Accès réservé. Toute connexion est journalisée.\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Installer auditd (journal d'audit du noyau)
+  ansible.builtin.apt:
+    name: auditd
+    state: present
+  tags: [auditd]
+
+- name: Activer auditd
+  tags: [auditd]
+  ansible.builtin.systemd_service:
+    name: auditd
+    enabled: true
+    state: started

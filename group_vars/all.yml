@@ -1,0 +1,10 @@
+# --- Accès ---
+admin_user: yusei
+admin_ssh_pubkey_file: ~/.ssh/yusei-web.pub   # clé PUBLIQUE uniquement
+ssh_port: 22
+
+# --- Site ---
+# Vide tant qu'il n'y a pas de nom de domaine : Caddy sert alors le site en HTTP sur l'IP.
+site_domain: ""
+# Image publiée par le dépôt portfolio-site, épinglée par digest. Vide = rôle site ignoré.
+site_image: ""

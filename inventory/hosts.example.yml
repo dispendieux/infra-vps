@@ -1,0 +1,7 @@
+# Copier en inventory/hosts.yml (ignoré par git) et remplir.
+all:
+  hosts:
+    yusei-web-01:
+      ansible_host: 203.0.113.10        # IP du VPS (adresse de documentation ici)
+      ansible_user: yusei               # « root » uniquement pour le tout premier passage
+      ansible_ssh_private_key_file: ~/.ssh/yusei-web

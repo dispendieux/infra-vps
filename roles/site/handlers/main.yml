@@ -1,0 +1,5 @@
+- name: Relancer le site
+  ansible.builtin.command: docker compose up -d --force-recreate
+  args:
+    chdir: "{{ site_dir }}"
+  changed_when: true

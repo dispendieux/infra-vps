@@ -1,0 +1,15 @@
+- name: Écrire les règles nftables
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Recharger nftables
+
+- name: Activer nftables au démarrage
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started

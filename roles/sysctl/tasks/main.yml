@@ -1,0 +1,8 @@
+- name: Durcir le noyau (réseau, mémoire, infos sensibles)
+  ansible.builtin.template:
+    src: 90-hardening.conf.j2
+    dest: /etc/sysctl.d/90-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Appliquer sysctl

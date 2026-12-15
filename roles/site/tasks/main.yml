@@ -1,0 +1,39 @@
+- name: Refuser une image qui n'est pas épinglée par digest
+  ansible.builtin.assert:
+    that:
+      - site_image is match('^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$')
+    fail_msg: "site_image doit être de la forme registre/image@sha256:<64 hex>."
+    quiet: true
+
+- name: Créer le dossier du site
+  ansible.builtin.file:
+    path: "{{ site_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Écrire la configuration Caddy (frontal HTTPS)
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ site_dir }}/Caddyfile"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Relancer le site
+
+- name: Écrire le fichier Compose
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ site_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Relancer le site
+
+- name: Démarrer le site
+  ansible.builtin.command: docker compose up -d --pull missing --remove-orphans
+  args:
+    chdir: "{{ site_dir }}"
+  register: site_up
+  changed_when: "'Started' in site_up.stderr or 'Recreated' in site_up.stderr"

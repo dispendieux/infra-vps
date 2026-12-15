@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    uses: dispendieux/secure-pipeline/.github/workflows/devsecops.yml@8f1e8acaf6df96016b07f9fd1dc43873440df741
+    with:
+      pipeline-ref: 8f1e8acaf6df96016b07f9fd1dc43873440df741
+    permissions:
+      contents: read
+      security-events: write
+
+  lint:
+    name: Ansible (syntaxe + ansible-lint production)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Ansible (versions et empreintes figées)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --no-deps --require-hashes -r requirements-lint.txt
+      - name: Vérifier
+        run: |
+          cp inventory/hosts.example.yml inventory/hosts.yml
+          .venv/bin/ansible-playbook --syntax-check site.yml
+          .venv/bin/ansible-lint --offline --profile production site.yml
+
+  integration:
+    name: Test réel sur un Debian 13 jetable
+    needs: [security, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Ansible (versions et empreintes figées)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --no-deps --require-hashes -r requirements.txt
+      - name: Démarrer le faux VPS
+        run: |
+          ssh-keygen -q -t ed25519 -N "" -f tests/ci_key -C ci
+          docker build -q -t vps-test -f tests/fixtures/Dockerfile.debian13 tests/fixtures
+          docker run -d --name vps --privileged --cgroupns=host \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw -p 127.0.0.1:2222:22 vps-test
+          docker cp tests/ci_key.pub vps:/root/.ssh/authorized_keys
+          docker exec vps chown root:root /root/.ssh/authorized_keys
+          for _ in $(seq 1 30); do nc -z 127.0.0.1 2222 && break; sleep 1; done
+          cat > inventory/hosts.yml <<'INV'
+          all:
+            hosts:
+              vps-test:
+                ansible_host: 127.0.0.1
+                ansible_port: 2222
+                ansible_ssh_private_key_file: tests/ci_key
+          INV
+      # docker, sysctl et auditd agissent sur le noyau partagé du runner : testés sur le vrai VPS seulement.
+      - name: Premier passage (en root, comme sur un VPS neuf)
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: >-
+          .venv/bin/ansible-playbook site.yml -e ansible_user=root
+          -e admin_ssh_pubkey_file=tests/ci_key.pub --skip-tags docker,sysctl,auditd
+      - name: Deuxième passage (en admin) - doit ne rien changer
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "False"
+        run: |
+          .venv/bin/ansible-playbook site.yml -e ansible_user=yusei \
+            -e admin_ssh_pubkey_file=tests/ci_key.pub --skip-tags docker,sysctl,auditd | tee run2.log
+          grep -Eq 'changed=0 .*failed=0' run2.log || { echo "::error::le playbook n'est pas idempotent"; exit 1; }
+      - name: Vérifier le durcissement de l'extérieur
+        run: tests/verify.sh

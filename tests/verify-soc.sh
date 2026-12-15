@@ -24,8 +24,10 @@ echo "✔ agent Wazuh : actif, version gelée, journaux SSH/fail2ban/Caddy colle
 
 # Côté « ThinkPad »
 vps_pub=$(in_vps sh -c 'wg pubkey < /etc/wireguard/wg-soc.key')
+# wg ne lit sa clé que dans un emplacement système (profil AppArmor d'Ubuntu)
+sudo install -D -m 600 tests/lab.key /etc/wireguard/lab.key
 sudo ip link add wg-lab type wireguard
-sudo wg set wg-lab private-key tests/lab.key \
+sudo wg set wg-lab private-key /etc/wireguard/lab.key \
   peer "$vps_pub" endpoint 127.0.0.1:51820 allowed-ips 10.99.0.1/32 persistent-keepalive 5
 sudo ip addr add 10.99.0.2/30 dev wg-lab
 sudo ip addr add 10.10.0.10/32 dev wg-lab   # le runner se fait passer pour le SIEM

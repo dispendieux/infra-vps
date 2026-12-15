@@ -33,6 +33,14 @@
     mode: "0644"
   loop: [20auto-upgrades, 52unattended-upgrades-local]
 
+- name: Créer le dossier de configuration de journald
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Garder les journaux après redémarrage (utile pour l'enquête)
   ansible.builtin.copy:
     dest: /etc/systemd/journald.conf.d/10-persistent.conf

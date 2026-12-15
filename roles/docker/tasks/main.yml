@@ -46,6 +46,14 @@
     state: present
     update_cache: true
 
+- name: Créer /etc/docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Configurer le démon Docker de façon défensive
   ansible.builtin.copy:
     dest: /etc/docker/daemon.json

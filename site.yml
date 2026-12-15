@@ -30,9 +30,11 @@
     - { role: admin_user, tags: [access] }   # avant ssh : on crée la nouvelle porte avant de fermer l'ancienne
     - { role: ssh, tags: [access] }
     - { role: sysctl, tags: [sysctl] }
+    - { role: cis, tags: [cis] }   # corrections de l'audit CIS (rapport IR-003)
     - { role: firewall, tags: [firewall] }
     - { role: fail2ban, tags: [fail2ban] }
     - { role: docker, tags: [docker] }
+    - { role: threat_stats, tags: [threats] }   # avant site : Caddy monte son dossier
     - { role: site, tags: [site] }
     - { role: deploy, tags: [deploy], when: deploy_ssh_pubkey | length > 0 }
     - { role: soc_tunnel, tags: [soc], when: soc_peer_pubkey | length > 0 }

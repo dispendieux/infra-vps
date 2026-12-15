@@ -1,0 +1,5 @@
+- name: Relancer le calcul des statistiques
+  ansible.builtin.systemd_service:
+    name: threat-stats.service
+    state: started
+    daemon_reload: true

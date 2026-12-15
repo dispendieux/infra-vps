@@ -1,0 +1,24 @@
+# Géré par Ansible (infra-vps). Lit les journaux, n'écrit que dans /var/lib/threat-stats.
+[Unit]
+Description=Statistiques publiques des menaces bloquées (24 h)
+After=fail2ban.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/threat-stats {{ admin_user }}{{ ' deploy' if deploy_ssh_pubkey | default('') | length > 0 else '' }}
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/threat-stats

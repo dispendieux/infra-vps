@@ -17,7 +17,18 @@ www.{{ site_domain }} {
 	encode zstd gzip
 	header -Server
 	header -Via
-	reverse_proxy 127.0.0.1:8080
+	# Statistiques publiques des menaces (totaux uniquement), écrites par threat-stats
+	handle /threats.json {
+		root * /srv/stats
+		header Cache-Control "public, max-age=300"
+		header X-Content-Type-Options nosniff
+		header Content-Security-Policy "default-src 'none'"
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
 	log {
 		output file /var/log/caddy/access.log {
 			roll_size 20MiB

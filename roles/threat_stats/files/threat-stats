@@ -1,0 +1,107 @@
+#!/usr/bin/python3
+"""Compte ce que le serveur a bloqué ces dernières 24 h et l'écrit en JSON public.
+
+Uniquement des totaux : aucune adresse IP, aucun chemin complet n'est publié.
+Lancé chaque heure par threat-stats.timer (géré par Ansible, infra-vps).
+"""
+import collections
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+OUT = "/var/lib/threat-stats/threats.json"
+WINDOW = 24 * 3600
+EXPECTED = set(sys.argv[1:])  # comptes légitimes (admin, deploy)
+SAFE_NAME = re.compile(r"^[a-z][a-z0-9._-]{0,15}$")
+PROBE = re.compile(r"(\.php|\.env|\.git|wp-|xmlrpc|phpmyadmin|cgi-bin|\.aspx?|/admin|/boaform|/actuator|/vendor/|\.\./)", re.I)
+now = time.time()
+
+
+def journal(unit):
+    try:
+        out = subprocess.run(
+            ["journalctl", "-u", unit, "--since", "-24h", "-o", "cat", "--no-pager"],
+            capture_output=True, text=True, timeout=60, check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return out.splitlines()
+
+
+ssh = collections.Counter()
+names = collections.Counter()
+for line in journal("ssh"):
+    if m := re.search(r"Invalid user (\S+) from", line):
+        ssh["invalid_user"] += 1
+        if SAFE_NAME.match(m.group(1)):
+            names[m.group(1)] += 1
+    elif re.search(r"User (\S+) from \S+ not allowed because", line):
+        ssh["denied_user"] += 1
+    elif re.search(r"Connection (closed|reset) by [0-9a-f.:]+ port \d+ \[preauth\]", line):
+        ssh["scans"] += 1
+    elif m := re.search(r"Accepted publickey for (\S+) from", line):
+        ssh["logins"] += 1
+        if m.group(1) not in EXPECTED:
+            ssh["unexpected_logins"] += 1
+
+bans = 0
+for line in journal("fail2ban"):
+    if re.search(r"\] Ban \S+", line):
+        bans += 1
+if not bans and os.path.exists("/var/log/fail2ban.log"):
+    cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now - WINDOW))
+    with open("/var/log/fail2ban.log", encoding="utf-8", errors="replace") as f:
+        bans = sum(1 for l in f if l[:19] >= cutoff and re.search(r"\] Ban \S+", l))
+
+banned_now = 0
+try:
+    st = subprocess.run(["fail2ban-client", "status", "sshd"], capture_output=True, text=True, timeout=20, check=False).stdout
+    if m := re.search(r"Currently banned:\s+(\d+)", st):
+        banned_now = int(m.group(1))
+except (OSError, subprocess.TimeoutExpired):
+    pass
+
+web = collections.Counter()
+for path in glob.glob("/var/log/caddy/access*.log"):
+    if os.path.getmtime(path) < now - WINDOW:
+        continue
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if e.get("ts", 0) < now - WINDOW:
+                continue
+            web["requests"] += 1
+            uri = (e.get("request") or {}).get("uri", "")
+            if PROBE.search(uri):
+                web["probes"] += 1
+
+data = {
+    "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+    "window_hours": 24,
+    "ssh": {
+        "invalid_user": ssh["invalid_user"],
+        "denied_user": ssh["denied_user"],
+        "scans": ssh["scans"],
+        "attempts": ssh["invalid_user"] + ssh["denied_user"] + ssh["scans"],
+        "logins": ssh["logins"],
+        "unexpected_logins": ssh["unexpected_logins"],
+        "top_usernames": [n for n, _ in names.most_common(5) if names[n] > 0],
+    },
+    "fail2ban": {"bans_24h": bans, "banned_now": banned_now},
+    "web": {"requests": web["requests"], "probes": web["probes"]},
+}
+
+os.makedirs(os.path.dirname(OUT), mode=0o755, exist_ok=True)
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(OUT))
+with os.fdopen(fd, "w") as f:
+    json.dump(data, f, separators=(",", ":"))
+os.chmod(tmp, 0o644)
+os.replace(tmp, OUT)

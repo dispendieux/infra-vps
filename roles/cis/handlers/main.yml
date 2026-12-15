@@ -1,0 +1,16 @@
+- name: Charger les règles d'audit
+  ansible.builtin.command: augenrules --load
+  changed_when: true
+
+- name: Régénérer la configuration de démarrage
+  ansible.builtin.command: update-grub
+  changed_when: true
+
+- name: Remonter /dev/shm
+  ansible.builtin.command: mount -o remount /dev/shm
+  changed_when: true
+
+- name: Redémarrer journald (CIS)
+  ansible.builtin.systemd_service:
+    name: systemd-journald
+    state: restarted

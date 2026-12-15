@@ -1,0 +1,123 @@
+# Corrections issues de l'audit CIS Debian 13 de Wazuh (rapport IR-003 sur le site).
+# Les écarts acceptés sont documentés dans docs/cis-risques-acceptes.md.
+
+- name: Installer AppArmor, AIDE et les outils d'audit
+  ansible.builtin.apt:
+    name: [apparmor, apparmor-utils, aide, aide-common]
+    state: present
+
+- name: Retirer le client telnet (paquet Debian 13)
+  ansible.builtin.apt:
+    name: [inetutils-telnet]
+    state: absent
+    purge: true
+
+# --- Audit du noyau (testé sur le vrai VPS seulement : le noyau du runner CI est partagé) ---
+- name: Installer les règles d'audit CIS
+  ansible.builtin.copy:
+    src: 50-cis.rules
+    dest: /etc/audit/rules.d/50-cis.rules
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Charger les règles d'audit
+  tags: [auditd]
+
+- name: Activer l'audit dès le démarrage, avec AppArmor (prend effet au prochain redémarrage)
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/60-cis.cfg
+    content: |
+      # Géré par Ansible (infra-vps)
+      GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX apparmor=1 security=apparmor audit=1 audit_backlog_limit=8192"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Régénérer la configuration de démarrage
+  tags: [auditd]
+
+# --- Intégrité des fichiers (AIDE) ---
+- name: Créer la base de référence AIDE (première fois seulement, quelques minutes)
+  ansible.builtin.command: aideinit --yes --force
+  args:
+    creates: /var/lib/aide/aide.db
+  tags: [aide]
+
+- name: Contrôler l'intégrité chaque jour
+  ansible.builtin.systemd_service:
+    name: dailyaidecheck.timer
+    enabled: true
+    state: started
+  tags: [aide]
+
+# --- sudo et su ---
+- name: Journaliser sudo dans un fichier dédié et limiter le cache d'authentification
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/10-cis
+    content: |
+      Defaults use_pty
+      Defaults logfile="/var/log/sudo.log"
+      Defaults timestamp_timeout=15
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Créer le groupe autorisé à utiliser su (laissé vide)
+  ansible.builtin.group:
+    name: sugroup
+    state: present
+
+- name: Réserver su au groupe sugroup
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/su
+    regexp: '^#?\s*auth\s+required\s+pam_wheel\.so'
+    line: "auth       required   pam_wheel.so use_uid group=sugroup"
+    insertafter: '^auth\s+sufficient\s+pam_rootok\.so'
+
+# --- Bannières sans information sur le système ---
+- name: Écrire les bannières de connexion
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    content: "{{ cis_banner }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [/etc/issue, /etc/issue.net]
+
+# --- journald ---
+- name: Compresser les journaux et ne pas les dupliquer vers syslog
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/20-cis.conf
+    content: |
+      [Journal]
+      Compress=yes
+      ForwardToSyslog=no
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Redémarrer journald (CIS)
+
+# --- cron : lisible par root seulement ---
+- name: Restreindre la crontab système
+  ansible.builtin.file:
+    path: /etc/crontab
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Restreindre les dossiers cron
+  ansible.builtin.file:
+    path: "/etc/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop: [cron.hourly, cron.daily, cron.weekly, cron.monthly, cron.d]
+
+# --- /dev/shm sans exécution ---
+- name: Monter /dev/shm en nodev, nosuid, noexec
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^\S+\s+/dev/shm\s'
+    line: "tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0"
+  notify: Remonter /dev/shm

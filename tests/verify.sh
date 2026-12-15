@@ -64,8 +64,12 @@ done
 echo "✔ attaque 2 : mots de passe refusés"
 
 if command -v docker >/dev/null && docker inspect vps >/dev/null 2>&1; then
-  sleep 3
-  banned=$(docker exec vps fail2ban-client get sshd banned)
+  # fail2ban lit le journal toutes les quelques secondes : on lui laisse jusqu'à 30 s
+  for _ in $(seq 1 15); do
+    banned=$(docker exec vps fail2ban-client get sshd banned)
+    [ "$banned" != "[]" ] && break
+    sleep 2
+  done
   [ "$banned" != "[]" ] || fail "fail2ban n'a pas banni l'attaquant"
   echo "✔ riposte : fail2ban a banni l'attaquant $banned"
 fi

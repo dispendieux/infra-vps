@@ -1,0 +1,34 @@
+# OpenSSF Scorecard : un audit externe et public des bonnes pratiques de sécurité du dépôt
+# (actions épinglées, permissions, protection de branche, signatures…). Score affiché sur le profil GitHub.
+name: scorecard
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 3 * * 1"   # chaque lundi
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  analysis:
+    name: OpenSSF Scorecard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      id-token: write   # signe la publication des résultats auprès d'OpenSSF (Sigstore, sans clé)
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.sarif
+          results_format: sarif
+          publish_results: true

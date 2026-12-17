@@ -65,4 +65,14 @@ table inet host {
     chain output {
         type filter hook output priority filter; policy accept;
     }
+{% if admin_peer_pubkey %}
+
+    # Relais d'administration à distance : on masque les paquets venant du téléphone
+    # et repartant vers le lab (par wg-soc). Côté lab, tout vient de 10.99.0.1 :
+    # les AllowedIPs stricts de wg-soc restent valides.
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr {{ admin_tunnel_subnet }} oifname "{{ soc_tunnel_iface }}" masquerade
+    }
+{% endif %}
 }

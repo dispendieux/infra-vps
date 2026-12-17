@@ -19,11 +19,11 @@ in_vps grep -q PrivateKey /etc/wireguard/wg-admin.conf && fail "clé privée éc
 echo "✔ tunnel admin : actif, limité au téléphone, clé privée protégée"
 
 # Masquage du relais : le lab ne doit voir que le serveur, jamais le téléphone.
-nat=$(in_vps nft list table ip wgadmin)
+nat=$(in_vps nft list table inet host)
 grep -q 'masquerade' <<<"$nat" || fail "règle de masquage absente"
 grep -q '10.98.0.0/24' <<<"$nat" || fail "le masquage ne vise pas le sous-réseau du téléphone"
 grep -q 'oifname "wg-soc"' <<<"$nat" || fail "le masquage ne vise pas la sortie vers le lab"
-in_vps sh -c 'sysctl -n net.ipv4.ip_forward' | grep -qx 1 || fail "le relais (ip_forward) n'est pas activé"
+in_vps sysctl -n net.ipv4.ip_forward | grep -qx 1 || fail "le relais (ip_forward) n'est pas activé"
 echo "✔ relais : masquage vers le lab en place, le lab ne verra que le serveur"
 
 # wg-soc ne doit pas avoir été élargi : toujours exactement ThinkPad + SIEM.

@@ -1,11 +1,12 @@
 # Tunnel WireGuard d'ADMINISTRATION à distance (road-warrior), séparé de wg-soc
 # (qui ne transporte que l'agent Wazuh) et du VPN anonyme.
 # L'appareil de l'admin (téléphone) initie la connexion ; ce serveur écoute, puis
-# relaie vers le lab par wg-soc en masquant l'IP source. On ne touche donc PAS aux
-# AllowedIPs stricts de wg-soc : côté lab, tout vient toujours de 10.99.0.1.
+# relaie vers le lab par wg-soc en masquant l'IP source (masquage dans le rôle
+# firewall). Côté lab, tout vient toujours de 10.99.0.1 : on ne touche donc PAS
+# aux AllowedIPs stricts de wg-soc.
 - name: Installer WireGuard et les outils de relais
   ansible.builtin.apt:
-    name: [wireguard-tools, iproute2, nftables, iptables]
+    name: [wireguard-tools, iproute2, iptables]
     state: present
 
 - name: Créer le dossier WireGuard (lisible par root seulement)
@@ -28,14 +29,21 @@
   register: admin_tunnel_pub
   changed_when: false
 
-- name: Écrire les règles de masquage du relais (NAT)
-  ansible.builtin.template:
-    src: wgadmin.nft.j2
-    dest: /etc/wireguard/{{ admin_tunnel_iface }}.nft
+# Le relais a besoin que le noyau route entre les deux tunnels. Docker l'active déjà
+# globalement sur le vrai serveur ; on le rend explicite et persistant ici.
+- name: Activer le routage (relais) de façon persistante
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-wg-admin-forward.conf
     owner: root
     group: root
-    mode: "0600"
-  notify: Relancer le tunnel admin
+    mode: "0644"
+    content: |
+      # Relais du tunnel d'administration vers le lab (géré par Ansible).
+      net.ipv4.ip_forward = 1
+
+- name: Appliquer le routage tout de suite
+  ansible.builtin.command: sysctl -w net.ipv4.ip_forward=1
+  changed_when: false
 
 - name: Écrire la configuration du tunnel
   ansible.builtin.template:
@@ -46,8 +54,8 @@
     mode: "0600"
   notify: Relancer le tunnel admin
 
-# Le relais a besoin que wg-soc soit déjà monté : on force l'ordre de démarrage
-# au boot (wg-soc, puis Docker pour DOCKER-USER, puis ce tunnel).
+# Le relais a besoin de wg-soc (routage) et de Docker (chaîne DOCKER-USER) : on force
+# l'ordre de démarrage au boot.
 - name: Créer le dossier de surcharge systemd du tunnel admin
   ansible.builtin.file:
     path: /etc/systemd/system/wg-quick@{{ admin_tunnel_iface }}.service.d

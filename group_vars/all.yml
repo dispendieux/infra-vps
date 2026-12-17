@@ -25,7 +25,7 @@ wazuh_agent_version: "4.14.11-1"  # même version que le SIEM (dpkg-query -W waz
 # Tunnel WireGuard SÉPARÉ pour administrer le lab depuis le téléphone, en passant
 # par ce serveur (jamais par le VPN anonyme). Vide = pas d'accès distant.
 # On génère la clé sur le téléphone (appli WireGuard) et on colle ici sa clé PUBLIQUE.
-admin_peer_pubkey: ""           # clé PUBLIQUE WireGuard du téléphone
+admin_peer_pubkey: "bFLzsGEQ8N9qpPSREDF3dArwOetRMVujm5zh1cXOp1c="  # clé PUBLIQUE WireGuard du téléphone
 admin_tunnel_iface: wg-admin
 admin_tunnel_port: 51821        # port différent de wg-soc (51820)
 admin_tunnel_local: 10.98.0.1   # ce serveur, dans le tunnel admin

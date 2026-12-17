@@ -1,0 +1,8 @@
+- name: Recharger systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Relancer le tunnel admin
+  ansible.builtin.systemd_service:
+    name: wg-quick@{{ admin_tunnel_iface }}
+    state: restarted

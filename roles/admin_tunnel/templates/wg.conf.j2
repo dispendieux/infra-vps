@@ -1,0 +1,24 @@
+# Géré par Ansible (infra-vps). Accès d'ADMINISTRATION à distance (road-warrior).
+# Interface séparée de wg-soc (qui ne transporte que l'agent Wazuh) et du VPN anonyme.
+# L'appareil de l'admin (téléphone) initie la connexion ; ce serveur relaie vers le lab
+# par wg-soc, masqué derrière l'IP du tunnel : le lab ne voit que 10.99.0.1, donc on ne
+# touche pas aux AllowedIPs stricts de wg-soc.
+[Interface]
+Address = {{ admin_tunnel_local }}/24
+ListenPort = {{ admin_tunnel_port }}
+# La clé privée reste dans son propre fichier, jamais dans la config.
+PostUp = wg set %i private-key {{ admin_tunnel_key }}
+PostUp = sysctl -q -w net.ipv4.ip_forward=1
+PostUp = nft -f /etc/wireguard/{{ admin_tunnel_iface }}.nft
+# Docker met la politique FORWARD à DROP : on autorise explicitement le relais
+# admin -> lab dans la chaîne prévue pour ça. Absente (pas de Docker) = ignoré.
+PostUp = iptables -I DOCKER-USER -i {{ admin_tunnel_iface }} -o {{ soc_tunnel_iface }} -j ACCEPT 2>/dev/null || true
+PostUp = iptables -I DOCKER-USER -i {{ soc_tunnel_iface }} -o {{ admin_tunnel_iface }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
+PostDown = iptables -D DOCKER-USER -i {{ admin_tunnel_iface }} -o {{ soc_tunnel_iface }} -j ACCEPT 2>/dev/null || true
+PostDown = iptables -D DOCKER-USER -i {{ soc_tunnel_iface }} -o {{ admin_tunnel_iface }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
+PostDown = nft delete table ip wgadmin 2>/dev/null || true
+
+[Peer]
+# Appareil de l'admin (téléphone). Seule son adresse de tunnel est acceptée.
+PublicKey = {{ admin_peer_pubkey }}
+AllowedIPs = {{ admin_peer_ip }}/32

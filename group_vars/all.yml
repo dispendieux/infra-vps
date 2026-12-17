@@ -20,3 +20,14 @@ soc_tunnel_local: 10.99.0.1     # ce serveur, dans le tunnel
 soc_tunnel_peer: 10.99.0.2      # le ThinkPad, dans le tunnel
 wazuh_manager: 10.10.0.10       # le SIEM, derrière le ThinkPad
 wazuh_agent_version: "4.14.11-1"  # même version que le SIEM (dpkg-query -W wazuh-manager)
+
+# --- Accès distant au lab (road-warrior) ---
+# Tunnel WireGuard SÉPARÉ pour administrer le lab depuis le téléphone, en passant
+# par ce serveur (jamais par le VPN anonyme). Vide = pas d'accès distant.
+# On génère la clé sur le téléphone (appli WireGuard) et on colle ici sa clé PUBLIQUE.
+admin_peer_pubkey: ""           # clé PUBLIQUE WireGuard du téléphone
+admin_tunnel_iface: wg-admin
+admin_tunnel_port: 51821        # port différent de wg-soc (51820)
+admin_tunnel_local: 10.98.0.1   # ce serveur, dans le tunnel admin
+admin_tunnel_subnet: 10.98.0.0/24
+admin_peer_ip: 10.98.0.2        # le téléphone, dans le tunnel admin

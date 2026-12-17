@@ -39,6 +39,7 @@
     - { role: deploy, tags: [deploy], when: deploy_ssh_pubkey | length > 0 }
     - { role: soc_tunnel, tags: [soc], when: soc_peer_pubkey | length > 0 }
     - { role: wazuh_agent, tags: [soc], when: soc_peer_pubkey | length > 0 and wazuh_agent_version | length > 0 }
+    - { role: admin_tunnel, tags: [admin], when: admin_peer_pubkey | length > 0 }   # après soc_tunnel : le relais s'appuie sur wg-soc
 
   post_tasks:
     - name: Appliquer tout de suite la nouvelle config SSH

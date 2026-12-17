@@ -48,6 +48,11 @@ table inet host {
         # Tunnel WireGuard du lab SOC (indétectable sans la bonne clé : WireGuard ne répond pas aux inconnus)
         udp dport {{ soc_tunnel_port }} accept
 {% endif %}
+{% if admin_peer_pubkey %}
+
+        # Tunnel WireGuard d'administration à distance (road-warrior, même discrétion)
+        udp dport {{ admin_tunnel_port }} accept
+{% endif %}
 
         limit rate 10/minute log prefix "[nft drop] " level info
     }

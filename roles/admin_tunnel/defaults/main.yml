@@ -1,0 +1,1 @@
+admin_tunnel_key: /etc/wireguard/{{ admin_tunnel_iface }}.key

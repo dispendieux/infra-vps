@@ -1,0 +1,229 @@
+#!/usr/bin/python3
+"""Publie, en différé et anonymisé, les attaques reçues par le serveur.
+
+Confidentialité par conception :
+  - aucune adresse IP n'est stockée ni publiée (uniquement des totaux par pays/type) ;
+  - géolocalisation au PAYS seulement, via une base locale (aucun réseau à l'exécution) ;
+  - les données publiées sont DIFFÉRÉES de --delay jours ;
+  - rien sur les règles de détection en place.
+
+Lancé une fois par jour par attack-stats.timer (géré par Ansible, infra-vps).
+Chaque exécution calcule la journée UTC complète la plus récente (hier), l'ajoute à
+un état privé (compteurs par jour), puis reconstruit le fichier public à partir des
+jours assez anciens pour respecter le différé.
+"""
+import argparse
+import collections
+import datetime as dt
+import glob
+import json
+import os
+import re
+import subprocess
+import tempfile
+
+PROBE = re.compile(r"(\.php|\.env|\.git|wp-|xmlrpc|phpmyadmin|cgi-bin|\.aspx?|/admin|/boaform|/actuator|/vendor/)", re.I)
+EXPLOIT = re.compile(r"(union[\s%+/]+select|/etc/passwd|\.\./\.\.|%2e%2e|<script|\$\{jndi:|base64_decode|/bin/sh|passwd%00|select.+from)", re.I)
+SCANNER_UA = re.compile(r"(masscan|zgrab|nmap|nuclei|sqlmap|dirbuster|gobuster|nikto|censys|zmap|wpscan)", re.I)
+BOT_UA = re.compile(r"(bot|crawler|spider|python-requests|go-http-client|libwww|scrapy|httpclient|curl/)", re.I)
+SSH_FROM = re.compile(r"from ([0-9a-fA-F:.]+)")
+SSH_INVALID = re.compile(r"Invalid user (\S+) from")
+
+
+def utc_day_bounds(days_ago):
+    today = dt.datetime.now(dt.timezone.utc).date()
+    day = today - dt.timedelta(days=days_ago)
+    start = dt.datetime.combine(day, dt.time.min, dt.timezone.utc)
+    end = start + dt.timedelta(days=1)
+    return day.isoformat(), start, end
+
+
+def journal(unit, start, end):
+    env = dict(os.environ, TZ="UTC")
+    try:
+        out = subprocess.run(
+            ["journalctl", "-u", unit, "-o", "cat", "--no-pager",
+             "--since", start.strftime("%Y-%m-%d %H:%M:%S"),
+             "--until", end.strftime("%Y-%m-%d %H:%M:%S")],
+            capture_output=True, text=True, timeout=120, check=False, env=env,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return out.splitlines()
+
+
+def load_geoip(path):
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        import maxminddb
+        return maxminddb.open_database(path)
+    except Exception:
+        return None
+
+
+def country_of(reader, cache, ip):
+    if reader is None or not ip:
+        return None
+    if ip in cache:
+        return cache[ip]
+    cc = None
+    try:
+        rec = reader.get(ip)
+        if rec:
+            cc = (rec.get("country") or rec.get("registered_country") or {}).get("iso_code")
+    except Exception:
+        cc = None
+    cache[ip] = cc
+    return cc
+
+
+def client_ip(req):
+    for k in ("client_ip", "remote_ip"):
+        v = req.get(k)
+        if v:
+            return v
+    v = req.get("remote_addr", "")
+    if v:
+        return v.rsplit(":", 1)[0].strip("[]")
+    return ""
+
+
+def collect_day(start, end, geoip):
+    """Retourne (total, {cc: n}, {type: n}) pour la fenêtre, sans garder d'IP."""
+    cache = {}
+    countries = collections.Counter()
+    types = collections.Counter()
+
+    # --- SSH : on agrège par IP pour distinguer brute-force et password spraying ---
+    ssh_ip_count = collections.Counter()
+    ssh_ip_users = collections.defaultdict(set)
+    for line in journal("ssh", start, end):
+        m_ip = SSH_FROM.search(line)
+        if not m_ip:
+            continue
+        hit = False
+        if mi := SSH_INVALID.search(line):
+            ssh_ip_users[m_ip.group(1)].add(mi.group(1))
+            hit = True
+        elif re.search(r"not allowed because|Failed (password|publickey)|Connection (closed|reset) by \S+ port \d+ \[preauth\]", line):
+            hit = True
+        if hit:
+            ssh_ip_count[m_ip.group(1)] += 1
+    for ip, n in ssh_ip_count.items():
+        kind = "auth_spray" if len(ssh_ip_users.get(ip, ())) >= 8 else "ssh_bruteforce"
+        types[kind] += n
+        cc = country_of(geoip, cache, ip)
+        if cc:
+            countries[cc] += n
+
+    # --- Web : chaque requête malveillante est classée par IP d'origine ---
+    for path in glob.glob("/var/log/caddy/access*.log"):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    ts = e.get("ts", 0)
+                    if not (start.timestamp() <= ts < end.timestamp()):
+                        continue
+                    req = e.get("request") or {}
+                    uri = req.get("uri", "")
+                    ua = ""
+                    h = req.get("headers") or {}
+                    if isinstance(h.get("User-Agent"), list) and h["User-Agent"]:
+                        ua = h["User-Agent"][0]
+                    kind = None
+                    if EXPLOIT.search(uri):
+                        kind = "exploit_attempt"
+                    elif PROBE.search(uri):
+                        kind = "web_probe"
+                    elif SCANNER_UA.search(ua):
+                        kind = "scanner"
+                    elif BOT_UA.search(ua):
+                        kind = "bot"
+                    if not kind:
+                        continue
+                    types[kind] += 1
+                    cc = country_of(geoip, cache, client_ip(req))
+                    if cc:
+                        countries[cc] += 1
+        except OSError:
+            continue
+
+    total = sum(types.values())
+    return total, dict(countries), dict(types)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--delay", type=int, default=3)
+    ap.add_argument("--window", type=int, default=14)
+    ap.add_argument("--geoip", default="/var/lib/attack-stats/country.mmdb")
+    ap.add_argument("--state", default="/var/lib/attack-stats/.state.json")
+    ap.add_argument("--out", default="/var/lib/attack-stats/attacks.json")
+    ap.add_argument("--top", type=int, default=12)
+    a = ap.parse_args()
+
+    geoip = load_geoip(a.geoip)
+
+    # 1) Calculer la journée complète la plus récente (hier) et l'enregistrer.
+    day_iso, start, end = utc_day_bounds(1)
+    total, countries, types = collect_day(start, end, geoip)
+
+    try:
+        with open(a.state, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    days = state.get("days", {})
+    days[day_iso] = {"total": total, "countries": countries, "types": types}
+
+    # 2) Élaguer l'historique (on ne garde que ce qui sert au différé + fenêtre).
+    keep = a.delay + a.window + 5
+    oldest = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=keep)).isoformat()
+    days = {d: v for d, v in days.items() if d >= oldest}
+    state["days"] = days
+
+    # 3) Reconstruire le fichier public à partir des jours assez anciens (différé).
+    today = dt.datetime.now(dt.timezone.utc).date()
+    window_dates = [(today - dt.timedelta(days=a.delay + a.window - 1 - i)) for i in range(a.window)]
+    pub_countries = collections.Counter()
+    pub_types = collections.Counter()
+    timeline = []
+    for d in window_dates:
+        di = d.isoformat()
+        rec = days.get(di, {"total": 0, "countries": {}, "types": {}})
+        pub_countries.update(rec.get("countries", {}))
+        pub_types.update(rec.get("types", {}))
+        timeline.append({"date": di, "count": rec.get("total", 0)})
+
+    public = {
+        "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "delay_days": a.delay,
+        "window_days": a.window,
+        "total": sum(pub_types.values()),
+        "countries": [{"cc": cc, "count": n} for cc, n in pub_countries.most_common(a.top)],
+        "types": [{"key": k, "count": n} for k, n in pub_types.most_common()],
+        "timeline": timeline,
+    }
+
+    os.makedirs(os.path.dirname(a.out), mode=0o755, exist_ok=True)
+    # État privé : jamais servi, droits restreints.
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(a.state))
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, separators=(",", ":"))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, a.state)
+    # Fichier public : totaux anonymisés uniquement.
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(a.out))
+    with os.fdopen(fd, "w") as f:
+        json.dump(public, f, separators=(",", ":"))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, a.out)
+
+
+if __name__ == "__main__":
+    main()

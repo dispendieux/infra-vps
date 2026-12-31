@@ -17,6 +17,7 @@ echo "== rootkeys"; test -e /root/.ssh/authorized_keys && echo present || echo a
 echo "== linuxuser"; id linuxuser >/dev/null 2>&1 && echo present || echo absent
 echo "== cis"; test -s /var/lib/aide/aide.db && echo aide; grep -q "^auth *required *pam_wheel.so use_uid group=sugroup" /etc/pam.d/su && echo su; grep -q noexec /etc/fstab && echo shm; stat -c %a /etc/crontab
 echo "== threats"; systemctl start threat-stats.service; systemctl is-enabled threat-stats.timer >&2; cat /var/lib/threat-stats/threats.json; echo
+echo "== attacks"; systemctl start attack-stats.service; systemctl is-enabled attack-stats.timer >&2; cat /var/lib/attack-stats/attacks.json; echo
 REMOTE
 ) || fail "l'admin ne peut pas se connecter ou utiliser sudo"
 section() { awk -v s="== $1" '$0==s{f=1;next} /^== /{f=0} f' <<<"$report"; }
@@ -46,6 +47,12 @@ threats=$(section threats)
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert {"ssh","fail2ban","web","generated"} <= d.keys()' "$threats" \
   || fail "threat-stats : JSON invalide ($threats)"
 if grep -Eq '([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-f]{1,4}(:[0-9a-f]{0,4}){3,}' <<<"$threats"; then fail "threat-stats : une adresse IP serait publiée"; fi
+
+attacks=$(section attacks)
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert {"countries","types","timeline","generated","delay_days","window_days","total"} <= d.keys(); assert isinstance(d["countries"],list) and isinstance(d["timeline"],list)' "$attacks" \
+  || fail "attack-stats : JSON invalide ($attacks)"
+if grep -Eq '([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-f]{1,4}(:[0-9a-f]{0,4}){3,}' <<<"$attacks"; then fail "attack-stats : une adresse IP serait publiée"; fi
+echo "✔ attack-stats : attacks.json valide, sans adresse IP"
 echo "✔ statistiques publiques : JSON valide, aucune adresse IP"
 
 # --- Clé de déploiement : elle ne doit pouvoir faire QU'UNE chose ---

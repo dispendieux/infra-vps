@@ -1,0 +1,6 @@
+# Page publique « sous attaque » : données différées et anonymisées.
+attack_stats_dir: /var/lib/attack-stats
+attack_stats_delay_days: 3     # on ne publie rien de plus récent que ça
+attack_stats_window_days: 14   # fenêtre affichée
+attack_stats_top: 12           # nombre de pays affichés
+attack_stats_geoip_enabled: true

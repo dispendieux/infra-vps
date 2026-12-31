@@ -28,6 +28,7 @@ services:
       - caddy_config:/config
       - /var/log/caddy:/var/log/caddy   # journaux d'accès, lus par l'agent Wazuh
       - /var/lib/threat-stats:/srv/stats:ro   # threats.json, écrit par threat-stats
+      - /var/lib/attack-stats:/srv/attacks:ro   # attacks.json, écrit par attack-stats
     mem_limit: 128m
     pids_limit: 64
 

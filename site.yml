@@ -35,6 +35,7 @@
     - { role: fail2ban, tags: [fail2ban] }
     - { role: docker, tags: [docker] }
     - { role: threat_stats, tags: [threats] }   # avant site : Caddy monte son dossier
+    - { role: attack_stats, tags: [threats] }   # publie attacks.json (pays + types, différé, anonymisé)
     - { role: site, tags: [site] }
     - { role: deploy, tags: [deploy], when: deploy_ssh_pubkey | length > 0 }
     - { role: soc_tunnel, tags: [soc], when: soc_peer_pubkey | length > 0 }

@@ -1,0 +1,25 @@
+# Géré par Ansible (infra-vps). Lit les journaux + une base GeoIP locale,
+# n'écrit que dans {{ attack_stats_dir }}. Aucune IP n'est stockée ni publiée.
+[Unit]
+Description=Statistiques publiques des attaques (par pays et type, différées)
+After=fail2ban.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/attack-stats --delay {{ attack_stats_delay_days }} --window {{ attack_stats_window_days }} --top {{ attack_stats_top }} --geoip {{ attack_stats_dir }}/country.mmdb --state {{ attack_stats_dir }}/.state.json --out {{ attack_stats_dir }}/attacks.json
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+ReadWritePaths={{ attack_stats_dir }}

@@ -1,0 +1,82 @@
+- name: Créer le dossier public des statistiques d'attaques
+  ansible.builtin.file:
+    path: "{{ attack_stats_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Installer le script d'agrégation des attaques
+  ansible.builtin.copy:
+    src: attack-stats
+    dest: /usr/local/sbin/attack-stats
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Relancer le calcul des attaques
+
+# GeoIP : au mieux, et idempotent. Si quoi que ce soit échoue, la page omet les pays.
+- name: Vérifier si la base GeoIP est déjà présente
+  ansible.builtin.stat:
+    path: "{{ attack_stats_dir }}/country.mmdb"
+  register: attack_stats_geoip_db
+
+- name: Mettre en place la base GeoIP (au mieux)
+  when:
+    - attack_stats_geoip_enabled | bool
+    - not attack_stats_geoip_db.stat.exists
+  block:
+    - name: Installer le lecteur MaxMindDB
+      ansible.builtin.apt:
+        name: python3-maxminddb
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Télécharger la base pays DB-IP Lite (mois courant, puis précédent)
+      ansible.builtin.get_url:
+        url: "https://download.db-ip.com/free/dbip-country-lite-{{ item }}.mmdb.gz"
+        dest: "{{ attack_stats_dir }}/country.mmdb.gz"
+        mode: "0644"
+        timeout: 60
+      loop:
+        - "{{ '%Y-%m' | strftime(ansible_date_time.epoch | int) }}"
+        - "{{ '%Y-%m' | strftime((ansible_date_time.epoch | int) - 2592000) }}"
+      failed_when: false
+
+    - name: Confirmer que l'archive GeoIP est bien là
+      ansible.builtin.stat:
+        path: "{{ attack_stats_dir }}/country.mmdb.gz"
+      register: attack_stats_geoip_gz
+
+    - name: Abandonner proprement si rien n'a pu être téléchargé
+      ansible.builtin.assert:
+        that: attack_stats_geoip_gz.stat.exists
+        quiet: true
+
+    - name: Décompresser la base GeoIP
+      ansible.builtin.command:
+        cmd: "gunzip -f {{ attack_stats_dir }}/country.mmdb.gz"
+        creates: "{{ attack_stats_dir }}/country.mmdb"
+      notify: Relancer le calcul des attaques
+  rescue:
+    - name: GeoIP indisponible — la page omettra les pays
+      ansible.builtin.debug:
+        msg: "GeoIP non installée (réseau ou paquet indisponible). attacks.json sera publié sans la rubrique pays."
+
+- name: Installer le service et le minuteur des attaques
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [attack-stats.service, attack-stats.timer]
+  notify: Relancer le calcul des attaques
+
+- name: Activer le minuteur quotidien des attaques
+  ansible.builtin.systemd_service:
+    name: attack-stats.timer
+    enabled: true
+    state: started
+    daemon_reload: true
